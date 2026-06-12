@@ -70,14 +70,7 @@ impl Discovery {
                         }
 
                         match sock.join_multicast_v6(&GROUP, *iface_idx) {
-                            Ok(()) => ifaces.lock().push(SocketAddrV6::new(
-                                GROUP,
-                                discovery_port,
-                                0,
-                                *iface_idx,
-                            )),
                             Err(e) if e.kind() != io::ErrorKind::AddrInUse => {
-                                // skip AddrInUse - just means we've already joined the mv6
                                 if let Some(iface) = update.interfaces.get(&iface_idx) {
                                     warn!(
                                         "failed to join multicast v6 for interface {}: {e}",
@@ -85,7 +78,20 @@ impl Discovery {
                                     )
                                 }
                             }
-                            _ => {}
+                            // Ok, or AddrInUse (= already joined on this interface).
+                            // Either way ensure the address is in the announce list:
+                            // a transient send failure may have evicted it (see
+                            // announce()), and the kernel membership outliving the
+                            // eviction means the re-join reports AddrInUse — without
+                            // this re-add, announcing on the interface would stay
+                            // dead until restart.
+                            _ => {
+                                let addr = SocketAddrV6::new(GROUP, discovery_port, 0, *iface_idx);
+                                let mut ifaces = ifaces.lock();
+                                if !ifaces.contains(&addr) {
+                                    ifaces.push(addr);
+                                }
+                            }
                         }
                     }
                     for iface_idx in update.diff.removed {
@@ -254,8 +260,20 @@ impl Discovery {
             match self.sock.send_to(&buf, addr).await {
                 Ok(bytes) => trace!("sent {bytes} to {addr}"),
                 Err(e) if e.kind() == io::ErrorKind::HostUnreachable => {
-                    debug!("disabling discovery address {addr}: {e}");
-                    _ = self.ifaces.lock().swap_remove(i);
+                    warn!(
+                        "disabling discovery address {addr}: {e} (will retry on the next interface change)"
+                    );
+                    let mut ifaces = self.ifaces.lock();
+                    _ = ifaces.swap_remove(i);
+                    if ifaces.is_empty() {
+                        warn!(
+                            "discovery has no usable interfaces left: every announce failed with 'no route to host'. \
+                             On macOS this usually means the OS denied Local Network access to this process \
+                             (typical when exo runs inside a GUI-launched tmux server, which can never be granted \
+                             the permission). Run exo directly in a terminal app, or under an ssh session \
+                             (e.g. `ssh localhost`), which is exempt from Local Network privacy."
+                        );
+                    }
                 }
                 Err(e) => debug!("failed to reach {addr}: {e}"),
             }
