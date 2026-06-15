@@ -26,6 +26,11 @@ from exo.utils.task_group import TaskGroup
 from .connection_message import ConnectionMessage
 from .topics import CONNECTION_MESSAGES, PublishPolicy, TypedTopic
 
+# exo-cluster-tools-patch: lazy-logging-hotpath (see exo-patch; do not remove)
+# Hot-path logs below pass loguru "{}" placeholders + args instead of eager
+# f-strings, so disabled TRACE/DEBUG levels never pay str()/repr() on large
+# nested Pydantic models. This is what prevents the idle-100%-CPU wedge.
+
 
 # A significant current limitation of the TopicRouter is that it is not capable
 # of preventing feedback, as it does not ask for a system id so cannot tell
@@ -90,7 +95,7 @@ class TopicRouter[T: FrozenModel]:
         return self._sender.clone()
 
     async def _send_out(self, item: T):
-        logger.trace(f"TopicRouter {self.topic.topic} sending {item}")
+        logger.trace("TopicRouter {} sending {}", self.topic.topic, item)
         await self.networking_sender.send(
             (str(self.topic.topic), self.topic.serialize(item))
         )
@@ -190,7 +195,9 @@ class Router:
                 logger.debug(from_swarm)
                 match from_swarm:
                     case FromSwarm.Message(topic, data):
-                        logger.trace(f"Received message on {topic} with payload {data}")
+                        logger.trace(
+                            "Received message on {} with payload {}", topic, data
+                        )
                         if topic not in self.topic_routers:
                             logger.warning(
                                 f"Received message on unknown or inactive topic {topic}"
@@ -201,7 +208,8 @@ class Router:
                     case FromSwarm.Connection():
                         message = ConnectionMessage.from_update(from_swarm)
                         logger.trace(
-                            f"Received message on connection_messages with payload {message}"
+                            "Received message on connection_messages with payload {}",
+                            message,
                         )
                         if CONNECTION_MESSAGES.topic in self.topic_routers:
                             router = self.topic_routers[CONNECTION_MESSAGES.topic]
@@ -221,7 +229,7 @@ class Router:
     async def _networking_publish(self):
         with self.networking_receiver as networked_items:
             async for topic, data in networked_items:
-                logger.trace(f"Sending message on {topic} with payload {data}")
+                logger.trace("Sending message on {} with payload {}", topic, data)
                 if len(data) > 1024 * 1024:
                     logger.warning(
                         "Sending overlarge payload, network performance may be temporarily degraded"

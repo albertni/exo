@@ -78,6 +78,11 @@ from exo.utils.disk_event_log import DiskEventLog
 from exo.utils.event_buffer import MultiSourceBuffer
 from exo.utils.task_group import TaskGroup
 
+# exo-cluster-tools-patch: lazy-logging-hotpath (see exo-patch; do not remove)
+# The per-event indexing log below defers str()/repr() via logger.opt(lazy=True)
+# so a disabled DEBUG level never stringifies large nested events. This is what
+# prevents the idle-100%-CPU wedge.
+
 
 def _prefill_endpoint_for(state: State, decode_instance_id: InstanceId) -> str | None:
     decode = state.instances.get(decode_instance_id)
@@ -505,7 +510,10 @@ class Master:
                         await self._handle_traces_collected(event)
                         continue
 
-                    logger.debug(f"Master indexing event: {str(event)[:100]}")
+                    logger.opt(lazy=True).debug(
+                        "Master indexing event: {}",
+                        lambda event=event: str(event)[:100],
+                    )
 
                     event = event.model_copy(
                         update={"_master_time_stamp": datetime.now(tz=timezone.utc)}
