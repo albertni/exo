@@ -53,7 +53,9 @@ Run `nix fmt` to auto-format your code before submitting.
 EXO uses TOML-based model cards to define model metadata and capabilities. Model cards are stored in:
 - `resources/inference_model_cards/` for text generation models
 - `resources/image_model_cards/` for image generation models
-- `~/.exo/custom_model_cards/` for user-added custom models
+- `~/.exo/custom_model_cards/` for user-added custom models (on macOS; `~/.local/share/exo/custom_model_cards/` on Linux)
+
+> **How cards are registered:** Cards in `resources/` are built-in and loaded at startup. Cards in `custom_model_cards/` are **event-sourced cluster state**, not loose files — the worker reconciles that directory against the cluster's known custom cards roughly once a second and deletes any card not in cluster state, and the in-memory card cache only re-scans the card directories at startup. Dropping a TOML into `custom_model_cards/` therefore does **not** register a model. To add one: for a built-in/shareable card, add the TOML to `resources/inference_model_cards/` and restart exo; to add one at runtime, use the dashboard's **Add custom model** button or `POST /models/add` (fetches metadata from Hugging Face and syncs it across the cluster).
 
 ### Adding a Model Card
 

@@ -219,6 +219,8 @@ exo follows the [XDG Base Directory Specification](https://specifications.freede
 
 You can override these locations by setting the corresponding XDG environment variables.
 
+On **macOS**, exo does not use the XDG paths — it stores everything under `~/.exo/` instead (e.g. data files in `~/.exo/`, custom model cards in `~/.exo/custom_model_cards/`). Set `EXO_HOME` to relocate this directory.
+
 ### macOS App
 
 exo ships a macOS app that runs in the background on your Mac.
